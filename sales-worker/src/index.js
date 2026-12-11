@@ -8,10 +8,12 @@
  *         if the buyer closed the tab or paid with a delayed method. charge.refunded marks the license refunded.
  * Devices: each key allows DEVICES_PER_USER devices per user. The plugin activates a device once
  *          (POST /api/activate) and gets a signed, device-bound activation that works offline.
+ * Trial:   POST /api/trial gives a signed, device-bound trial that ends TRIAL_DAYS after the first trial
+ *          for that Google account or that device, so reinstalling or clearing data doesn't restart it.
  */
 import nacl from "tweetnacl";
 import { landingPage, successPage } from "./page.js";
-import { DEVICES_PER_USER, MAX_USERS, MIN_USERS, priceFor } from "./pricing.js";
+import { DEVICES_PER_USER, MAX_USERS, MIN_USERS, priceFor, TRIAL_DAYS } from "./pricing.js";
 
 // ---------- helpers ----------
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization" };
@@ -407,6 +409,38 @@ async function deactivate(env, request) {
 	return json({ used: left.length, limit: lic.devices, devices: publicList(left) });
 }
 
+// ---------- free trial ----------
+/**
+ * Start (or resume) the free trial on a device. `account` is a SHA-256 hash the plugin makes from the
+ * signed-in Google account's Drive id, so the email and name never reach this server.
+ * The trial ends TRIAL_DAYS after the earliest trial for this account OR this device: reinstalling the
+ * plugin, clearing its data, using a new vault or a second device on the same account doesn't restart it.
+ */
+async function trial(env, request) {
+	const body = await request.json().catch(() => ({}));
+	if (!validDevice(body.device)) return json({ error: "Invalid device id." }, 400);
+	if (typeof body.account !== "string" || !/^[a-f0-9]{64}$/.test(body.account)) return json({ error: "Sign in to Google in GSync first." }, 400);
+	// Light rate limit: at most 30 trial requests per network per hour.
+	const ip = request.headers.get("cf-connecting-ip") || "unknown";
+	const rlKey = `rlt:${ip}:${new Date().toISOString().slice(0, 13)}`;
+	const count = Number((await env.LICENSES.get(rlKey)) || 0);
+	if (count >= 30) return json({ error: "Too many requests. Try again in an hour." }, 429);
+	await env.LICENSES.put(rlKey, String(count + 1), { expirationTtl: 3700 });
+
+	const accKey = `trial:acct:${body.account}`, devKey = `trial:dev:${body.device}`;
+	const [acc, dev] = await Promise.all([env.LICENSES.get(accKey, "json"), env.LICENSES.get(devKey, "json")]);
+	const now = Date.now();
+	const startedAt = Math.min(acc?.start ?? now, dev?.start ?? now);
+	const endsAt = startedAt + TRIAL_DAYS * DAY;
+	if (acc?.start !== startedAt) await env.LICENSES.put(accKey, JSON.stringify({ start: startedAt }));
+	if (dev?.start !== startedAt) await env.LICENSES.put(devKey, JSON.stringify({ start: startedAt }));
+	if (now >= endsAt) {
+		return json({ error: `The free trial for this Google account ended on ${new Date(endsAt).toISOString().slice(0, 10)}. Buy a license to keep using GSync Teams.`, ended: true, startedAt, endsAt }, 403);
+	}
+	const token = sign(env, "GTT-", { t: "trial", d: body.device, s: startedAt, e: endsAt });
+	return json({ token, startedAt, endsAt, days: TRIAL_DAYS });
+}
+
 /** Manual keys for reviewers, giveaways or sales made elsewhere. */
 async function adminIssue(env, request) {
 	if (!env.ADMIN_TOKEN || request.headers.get("authorization") !== `Bearer ${env.ADMIN_TOKEN}`) return json({ error: "unauthorized" }, 401);
@@ -443,6 +477,7 @@ export default {
 			if (request.method === "POST" && p === "/api/activate") return activate(env, request);
 			if (request.method === "POST" && p === "/api/devices") return listDevices(env, request);
 			if (request.method === "POST" && p === "/api/deactivate") return deactivate(env, request);
+			if (request.method === "POST" && p === "/api/trial") return trial(env, request);
 			if (request.method === "POST" && p === "/api/stripe/webhook") return webhook(env, request);
 			if (request.method === "POST" && p === "/api/resend") return resend(env, request);
 			if (request.method === "POST" && p === "/api/admin/issue") return adminIssue(env, request);

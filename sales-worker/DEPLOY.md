@@ -77,10 +77,11 @@ Without Resend, buyers still see the key on screen and get Stripe's receipt — 
 In `src/license.ts` set `SERVER` to the worker's address (for example `https://gsync.idcomm.tech` if you added your own domain). The buy link and device activation both use it. Rebuild and release.
 
 ## Prices and devices
-- Prices by number of users are in `src/pricing.js`: 3 users $49 up to 30 users $400, with the per-user price falling evenly in between. Buyers pick 3 to 30 users on the page; the worker sets the price, never the browser.
+- Prices by number of users are in `src/pricing.js`: 3 users $87 ($29 each) up to 30 users $750 ($25 each), with the per-user price falling evenly in between. Buyers pick 3 to 30 users on the page; the worker sets the price, never the browser.
 - Each user gets 2 devices (`DEVICES_PER_USER`), so a 3-user license can be activated on 6 devices. The plugin activates each device once online (`/api/activate`) and then works offline; it renews in the background about once a month, and an activation lasts 120 days without internet.
 - Buyers can see their devices and free a slot from a lost or replaced device in *Settings → GSync Teams → Show devices*.
 - For more than 30 users, issue a key by hand (below) with `"users": 50`.
+- **Free trial:** the plugin asks `/api/trial` for a 14-day trial (`TRIAL_DAYS` in `src/pricing.js`). It sends its device id and a SHA-256 hash of the Google account's Drive id. The trial ends 14 days after the first trial for that account or that device, so reinstalling or clearing data doesn't restart it. Records are in KV as `trial:acct:<hash>` and `trial:dev:<device id>`; to give someone a fresh trial, delete both.
 
 ---
 

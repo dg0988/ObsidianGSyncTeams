@@ -1,4 +1,4 @@
-import { DEVICES_PER_USER, MAX_USERS, MIN_USERS, priceFor } from "./pricing.js";
+import { DEVICES_PER_USER, MAX_USERS, MIN_USERS, priceFor, TRIAL_DAYS } from "./pricing.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -55,7 +55,7 @@ footer{padding:30px 0 50px;color:var(--muted);font-size:14px}
   <div class="cta">
     <a class="btn primary" href="#buy">Get Teams: from ${price}</a>
     <a class="btn" href="https://community.obsidian.md/plugins/gsync">Install GSync free</a>
-    <span class="small">One-time. ${MIN_USERS} users for ${price}. No subscription.</span>
+    <span class="small">One-time. ${MIN_USERS} users for ${price}. No subscription. Try it free for ${TRIAL_DAYS} days in Obsidian first.</span>
   </div>
 </div></header>
 
@@ -85,6 +85,7 @@ footer{padding:30px 0 50px;color:var(--muted);font-size:14px}
 <section><div class="wrap">
   <h2>Pricing</h2>
   <p>One payment, no subscription. Each user can use GSync Teams on ${DEVICES_PER_USER} devices, for example a computer and a phone. The more users, the lower the price per user.</p>
+  <p><b>Free ${TRIAL_DAYS}-day trial:</b> install GSync Teams and tap <em>Start free trial</em> in <em>Settings → GSync Teams</em>. No card needed.</p>
   <table>
     <tr><th>Users</th><th class="c">Devices</th><th class="c">Price</th><th class="c">Per user</th></tr>
     ${[3, 5, 10, 15, 20, 30].map((n) => `<tr><td>${n}</td><td class="c">${n * DEVICES_PER_USER}</td><td class="c">$${priceFor(n)}</td><td class="c">$${(priceFor(n) / n).toFixed(2)}</td></tr>`).join("\n    ")}
