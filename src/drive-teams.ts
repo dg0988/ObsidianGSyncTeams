@@ -15,6 +15,18 @@ export interface DrivePermission {
   inherited?: boolean;
 }
 
+/**
+ * A one-way id for the signed-in Google account, for the free trial: SHA-256 of the account's
+ * Drive permission id. The server never sees the email, name or the Drive id itself.
+ */
+export async function trialAccountId(api: GSyncApi): Promise<string> {
+  const r = await api.request(`${API}/about?fields=${encodeURIComponent("user(permissionId)")}`);
+  const id = (r.json as { user?: { permissionId?: string } }).user?.permissionId;
+  if (!id) throw new Error("Sign in to Google in GSync first.");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`gsync-teams-trial:${id}`));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Escape a value for a Drive query string. */
 const q = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 

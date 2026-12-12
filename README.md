@@ -12,13 +12,21 @@ GSync does all the syncing. GSync Teams never syncs files itself; it plugs into 
 ## Requirements and disclosures
 
 - **Requires GSync 1.1.0 or later**, installed, enabled and signed in to Google.
-- **Payment is required for full access.** GSync Teams needs a paid license key. Without one, it does nothing.
+- **Payment is required for full access.** GSync Teams has a free 14-day trial. After the trial it needs a paid license key; without one, it does nothing.
 - **Network use.** GSync Teams connects to:
-  - **The GSync Teams activation server** (`gsync-teams.dima0988.workers.dev`): to activate a device, list or remove a license's devices, and renew an activation about once a month. It sends the license key, a random device id created by this plugin, and a device type such as "Android" or "Windows PC". Nothing about your vault, notes or Google account is sent.
-  - **Google Drive** (`www.googleapis.com`), through GSync's sign-in: to look up Shared Drives and to read or change who has access to a folder, only when you use those features.
+  - **The GSync Teams activation server** (`gsync-teams.dima0988.workers.dev`): to activate a device, list or remove a license's devices, and renew an activation about once a month. It sends the license key, a random device id created by this plugin, and a device type such as "Android" or "Windows PC". When you start the free trial, it sends the device id and a one-way hash (SHA-256) of your Google account's Drive id, so the trial can't be restarted; never your email, name or the Drive id itself. Nothing about your vault or notes is sent.
+  - **Google Drive** (`www.googleapis.com`), through GSync's sign-in: to look up Shared Drives and to read or change who has access to a folder, only when you use those features, and once to read your account's Drive id when you start the free trial.
 - **Google account required**, through GSync. Shared Drives need a Google Workspace plan.
 - **Works offline** after activation. A device can go up to 120 days without connecting.
 - **No telemetry, analytics or ads.**
+
+---
+
+## Free trial
+
+Try everything free for **14 days**, no card needed: install GSync Teams, then tap **Start free trial** in **Settings → GSync Teams**. GSync must be installed and signed in to Google.
+
+The trial belongs to your Google account and your device. Reinstalling, clearing the plugin's data, using another vault, or starting it on a second device with the same Google account keeps the same end date. When it ends, GSync Teams turns off until you enter a license key.
 
 ---
 
@@ -28,12 +36,12 @@ One payment, no subscription. Each user can use GSync Teams on **2 devices** (fo
 
 | Users | Devices | Price | Per user |
 |---|---|---|---|
-| 3 | 6 | $49 | $16.33 |
-| 5 | 10 | $81 | $16.20 |
-| 10 | 20 | $156 | $15.60 |
-| 15 | 30 | $225 | $15.00 |
-| 20 | 40 | $289 | $14.45 |
-| 30 | 60 | $400 | $13.33 |
+| 3 | 6 | $87 | $29.00 |
+| 5 | 10 | $143 | $28.60 |
+| 10 | 20 | $279 | $27.90 |
+| 15 | 30 | $408 | $27.20 |
+| 20 | 40 | $529 | $26.45 |
+| 30 | 60 | $750 | $25.00 |
 
 Any number from 3 to 30 users. **Buy at [idcomm.tech/gsync-teams](https://idcomm.tech/gsync-teams).** Your key appears right after payment and is emailed to you. For more than 30 users, use the contact form on that site.
 
@@ -43,7 +51,7 @@ Any number from 3 to 30 users. **Buy at [idcomm.tech/gsync-teams](https://idcomm
 
 1. **Install GSync** from Community plugins, sign in, and set up syncing (see the [GSync README](https://github.com/dg0988/ObsidianGSync#readme)).
 2. **Install GSync Teams** from Community plugins (search **GSync Teams**) and enable it.
-3. Open **Settings → GSync Teams**, paste your license key, and tap **Activate**. This uses one of your license's device slots and needs internet once.
+3. Open **Settings → GSync Teams** and tap **Start free trial**, or paste your license key and tap **Activate**. Activating uses one of your license's device slots. Either one needs internet once.
 4. In **Settings → GSync → More folders**, add a folder pair whose Drive folder is in a Shared Drive, for example vault `Clients` with `Shared drives/Acme/Clients`.
 5. To manage access, tap the people icon next to a folder in GSync's settings, use **Manage access** in GSync Teams' settings, or run **GSync Teams: Manage access to a synced folder** from the command palette.
 

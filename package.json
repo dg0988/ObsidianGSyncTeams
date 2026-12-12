@@ -1,6 +1,6 @@
 {
   "name": "gsync-teams",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "GSync Teams: Shared Drives and folder access management add-on for GSync (Obsidian)",
   "main": "main.js",
   "scripts": {

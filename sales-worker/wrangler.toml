@@ -10,7 +10,7 @@ binding = "LICENSES"
 id = "a8eecd86c851439099cff36428f8674d"
 
 [vars]
-# Prices by number of users are in src/pricing.js (3 users $49 ... 30 users $400).
+# Prices by number of users are in src/pricing.js (3 users $87 ... 30 users $750).
 CURRENCY = "USD"
 PRODUCT_NAME = "GSync Teams"
 SELLER_NAME = "ID Communications LLC"

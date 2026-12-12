@@ -1,9 +1,9 @@
 import { App, FuzzySuggestModal, Notice, Platform, Plugin, PluginSettingTab, Setting } from "obsidian";
-import { findSharedDrive } from "./drive-teams";
+import { findSharedDrive, trialAccountId } from "./drive-teams";
 import { GSyncApi, GSyncFolder } from "./gsync-api";
 import {
-  activateDevice, Activation, BUY_URL, DeviceList, DeviceStore, License, listDevices, needsRefresh, PRICE, removeDevice,
-  ServerError, verifyActivation, verifyLicense,
+  activateDevice, Activation, BUY_URL, DeviceList, DeviceStore, License, listDevices, needsRefresh, PRICE, readTrial, removeDevice,
+  ServerError, startTrial, Trial, TRIAL_DAYS, trialActive, verifyActivation, verifyLicense,
 } from "./license";
 import { ManageAccessModal } from "./manage-access";
 
@@ -15,7 +15,7 @@ interface TeamsSettings {
   licenseKey: string;
 }
 
-type Status = "ok" | "unlicensed" | "not-activated" | "no-gsync" | "gsync-too-old" | "gsync-too-new";
+type Status = "ok" | "trial" | "trial-ended" | "unlicensed" | "not-activated" | "no-gsync" | "gsync-too-old" | "gsync-too-new";
 
 /** A readable name for this device in the license's device list. */
 function deviceName(): string {
@@ -97,6 +97,34 @@ export default class GSyncTeamsPlugin extends Plugin {
     return r;
   }
 
+  /** This device's free trial, if it has one (active or ended). */
+  trial(): Trial | null {
+    return readTrial(this.store.trial(), this.store.deviceId());
+  }
+
+  /**
+   * Start the free trial on this device. The server ties it to the Google account signed in to
+   * GSync and to this device, so it ends on the same day however often it's started.
+   */
+  async startTrial(): Promise<Trial> {
+    const { api, found } = this.gsyncApi();
+    if (!found) throw new ServerError(statusText("no-gsync"), 0);
+    if (!api || api.version !== SUPPORTED_API) throw new ServerError(statusText(api && api.version > SUPPORTED_API ? "gsync-too-new" : "gsync-too-old"), 0);
+    let account: string;
+    try {
+      account = await trialAccountId(api);
+    } catch {
+      throw new ServerError("Sign in to Google in GSync's settings first, then start the trial.", 0);
+    }
+    const device = this.store.deviceId();
+    const r = await startTrial(device, account);
+    const t = readTrial(r.token, device);
+    if (!t) throw new ServerError("The server's trial didn't check out. Contact support.", 0);
+    this.store.saveTrial(r.token);
+    this.connect();
+    return t;
+  }
+
   devices(): Promise<DeviceList> {
     return listDevices(this.settings.licenseKey);
   }
@@ -147,14 +175,14 @@ export default class GSyncTeamsPlugin extends Plugin {
       this.disconnect();
       return (this.status = "gsync-too-new");
     }
-    if (!lic) {
+    if (lic) this.refreshInBackground();
+    const activated = !!(lic && this.activation());
+    const trial = activated ? null : this.trial();
+    const onTrial = !!trial && trialActive(trial);
+    if (!activated && !onTrial) {
       this.disconnect();
-      return (this.status = "unlicensed");
-    }
-    this.refreshInBackground();
-    if (!this.activation()) {
-      this.disconnect();
-      return (this.status = "not-activated");
+      if (lic) return (this.status = "not-activated");
+      return (this.status = trial ? "trial-ended" : "unlicensed");
     }
     if (this.connectedTo !== api) {
       this.disconnect();
@@ -164,7 +192,7 @@ export default class GSyncTeamsPlugin extends Plugin {
       });
       this.connectedTo = api;
     }
-    return (this.status = "ok");
+    return (this.status = activated ? "ok" : "trial");
   }
 
   private disconnect() {
@@ -177,17 +205,23 @@ export default class GSyncTeamsPlugin extends Plugin {
     return this.connectedTo?.folders().filter((f) => f.remote) ?? [];
   }
 
+  /** Connected to GSync, with a license or during the free trial. */
+  isOn(): boolean {
+    const s = this.connect();
+    return (s === "ok" || s === "trial") && !!this.connectedTo;
+  }
+
   openManageAccess(remotePath: string) {
-    if (this.connect() !== "ok" || !this.connectedTo) {
-      new Notice(statusText(this.status));
+    if (!this.isOn() || !this.connectedTo) {
+      new Notice(statusText(this.status, this.trial()));
       return;
     }
     new ManageAccessModal(this.app, this.connectedTo, remotePath).open();
   }
 
   private pickFolder() {
-    if (this.connect() !== "ok") {
-      new Notice(statusText(this.status));
+    if (!this.isOn()) {
+      new Notice(statusText(this.status, this.trial()));
       return;
     }
     const folders = this.folders();
@@ -196,12 +230,18 @@ export default class GSyncTeamsPlugin extends Plugin {
   }
 }
 
-function statusText(status: Status): string {
+const day = (ms: number) => new Date(ms).toLocaleDateString();
+
+function statusText(status: Status, trial?: Trial | null): string {
   switch (status) {
     case "ok":
       return "Connected to GSync. Shared Drives and managing access are on.";
+    case "trial":
+      return `Free trial: Shared Drives and managing access are on until ${trial ? day(trial.endsAt) : "the trial ends"}.`;
+    case "trial-ended":
+      return `Your free trial ended${trial ? ` on ${day(trial.endsAt)}` : ""}. Enter a license key in Settings → GSync Teams to keep using Shared Drives and managing access.`;
     case "unlicensed":
-      return "Enter your GSync Teams license key in Settings → GSync Teams.";
+      return `Start a free ${TRIAL_DAYS}-day trial, or enter your GSync Teams license key, in Settings → GSync Teams.`;
     case "not-activated":
       return "Activate GSync Teams on this device in Settings → GSync Teams (needs internet once).";
     case "no-gsync":
@@ -265,6 +305,32 @@ class TeamsSettingTab extends PluginSettingTab {
     }
   }
 
+  /** The free trial: a button to start it, or how long it has left. */
+  private renderTrial(containerEl: HTMLElement, trial: Trial | null) {
+    const row = new Setting(containerEl).setName("Free trial");
+    if (!trial) {
+      row
+        .setDesc(`Try Shared Drives and managing access free for ${TRIAL_DAYS} days. No card needed. GSync must be signed in to Google; the trial is for this Google account.`)
+        .addButton((b) =>
+          b.setButtonText("Start free trial").setCta().onClick(async () => {
+            b.setDisabled(true);
+            try {
+              const t = await this.plugin.startTrial();
+              new Notice(trialActive(t) ? `Free trial started. It runs until ${day(t.endsAt)}.` : `The free trial for this Google account ended on ${day(t.endsAt)}.`);
+            } catch (e) {
+              new Notice((e as Error).message, 10000);
+            }
+            this.refresh();
+          })
+        );
+    } else if (trialActive(trial)) {
+      const left = Math.max(1, Math.ceil((trial.endsAt - Date.now()) / (24 * 60 * 60 * 1000)));
+      row.setDesc(`${left} ${left === 1 ? "day" : "days"} left. The trial ends on ${day(trial.endsAt)}; enter a license key before then to keep everything working.`);
+    } else {
+      row.setDesc(`Ended on ${day(trial.endsAt)}. Buy a license to keep using Shared Drives and managing access.`);
+    }
+  }
+
   display(): void {
     this.refresh();
   }
@@ -275,7 +341,8 @@ class TeamsSettingTab extends PluginSettingTab {
     const status = this.plugin.connect();
     const lic = this.plugin.license();
 
-    new Setting(containerEl).setName("Status").setDesc(statusText(status));
+    const trial = this.plugin.trial();
+    new Setting(containerEl).setName("Status").setDesc(statusText(status, trial));
     if (status === "no-gsync") {
       new Setting(containerEl).addButton((b) =>
         b.setButtonText("Find GSync").onClick(() => {
@@ -290,6 +357,7 @@ class TeamsSettingTab extends PluginSettingTab {
         ? `Licensed to ${lic.name}: ${lic.users} users, up to ${lic.devices} devices (2 per user).`
         : `GSync Teams is ${PRICE} (2 devices per user, lower per-user price for more users): Shared Drives, and managing who can view or edit each synced folder. GSync itself stays free.`
     );
+    if (!lic) this.renderTrial(containerEl, trial);
     new Setting(containerEl).setName("License key").addText((t) => {
       t.inputEl.type = "password";
       t.setPlaceholder("GST-…").setValue(this.plugin.settings.licenseKey).onChange(async (v) => {
@@ -325,7 +393,7 @@ class TeamsSettingTab extends PluginSettingTab {
       );
     }
 
-    if (status !== "ok") return;
+    if (status !== "ok" && status !== "trial") return;
     new Setting(containerEl).setName("Synced folders").setHeading();
     new Setting(containerEl).setDesc(
       'Add folders, including Shared Drive folders ("Shared drives/<drive name>/<folder>"), in GSync\'s settings. Manage who can open each one here or with the people icon next to it in GSync.'
